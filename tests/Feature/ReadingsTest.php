@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Node;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\MakesNodes;
 use Tests\TestCase;
 
@@ -22,7 +23,7 @@ class ReadingsTest extends TestCase
 
     public static function devices(): array
     {
-        return ['ТВ7' => [65], 'ВКТ-7' => [31], 'ТСРВ' => [10], 'ТСРВ-24М' => [33]];
+        return ['ТВ7' => [65], 'ВКТ-7' => [31], 'ТСРВ' => [10], 'ТСРВ-042' => [78], 'ТСРВ-24М' => [33]];
     }
 
     public function test_index_lists_only_own_nodes_with_status_text(): void
@@ -61,7 +62,7 @@ class ReadingsTest extends TestCase
     }
 
     /** @dataProvider devices */
-    #[\PHPUnit\Framework\Attributes\DataProvider('devices')]
+    #[DataProvider('devices')]
     public function test_daily_and_hourly_pages_render(int $device): void
     {
         $node = $this->makeNode($device);
@@ -76,7 +77,7 @@ class ReadingsTest extends TestCase
 
     public function test_readings_with_empty_and_missing_fields_do_not_crash(): void
     {
-        foreach ([65, 31, 10, 33] as $device) {
+        foreach ([65, 31, 10, 78, 33] as $device) {
             $node = $this->makeNode($device);
             $this->makeReading($node, 'day_readings', strtotime('today') - 4 * 86400);
             $this->makeReading($node, 'day_readings', strtotime('today') - 3 * 86400, ['t1' => '', 'M1' => '', 'm1' => '', 'Tнар' => '', 'ВНР_ТВ1' => '', 'M1_Тв1' => '', 'M2_Тв1' => '', 'Qо_Тв1' => '']);
@@ -89,6 +90,25 @@ class ReadingsTest extends TestCase
             $this->actingAs($user)->get('/')->assertOk();
             $this->assertIsArray(calc_fail_node($node));
         }
+    }
+
+    public function test_tsrv042_daily_values_match_device_statement(): void
+    {
+        $node = $this->makeNode(78);
+        $day = strtotime('today') - 2 * 86400;
+        $this->makeReading($node, 'day_readings', $day, [
+            'Tраб_со_ТС1' => '915521', 'M1' => '86268.6704552', 'M2' => '86275.7489525', 'Qсо_ТС1' => '805.3980343', 'M3' => '0', 't1' => '6802', 't2' => '4580', 't3' => '0',
+        ]);
+        $this->makeReading($node, 'day_readings', $day + 86400, [
+            'Tраб_со_ТС1' => '916961', 'M1' => '86329.7586064', 'M2' => '86336.837096', 'Qсо_ТС1' => '806.7580786', 'M3' => '0', 't1' => '6802', 't2' => '4580', 't3' => '0',
+        ]);
+
+        [, , $headers, $rows] = calcReadings($node, $day, $day + 86400, false);
+
+        $this->assertCount(1, $rows);
+        $this->assertSame(['24.00', '68.02', '45.80', '0.00', '22.22', '61.088', '61.088', '0.000', '0.000', '1,360'], array_slice($rows[0], 1, 10));
+        $this->assertSame('', $rows[0][12]);
+        $this->assertSame(['Дата', 'ВНР, ч', 'T1, °C', 'T2, °C', 'T3, °C', 'ΔT, °C', 'M1, т', 'M2, т', 'M3, т', 'ΔM, т', 'W, Гкал', 'Проверено'], $headers);
     }
 
     public function test_fail_detected_for_comma_decimal_above_threshold(): void
@@ -129,7 +149,7 @@ class ReadingsTest extends TestCase
     }
 
     /** @dataProvider devices */
-    #[\PHPUnit\Framework\Attributes\DataProvider('devices')]
+    #[DataProvider('devices')]
     public function test_pdf_report(int $device): void
     {
         $node = $this->makeNode($device);

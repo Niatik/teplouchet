@@ -1,4 +1,5 @@
 <?php
+
 /**
  * Расчёты по показаниям теплосчётчиков.
  *
@@ -24,10 +25,10 @@ function legacy_num($value): int|float
     if ($value === true) {
         return 1;
     }
-    if (!is_string($value)) {
+    if (! is_string($value)) {
         return 0;
     }
-    if (!preg_match('/^[ \t\n\r\v\f]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/', $value, $m)) {
+    if (! preg_match('/^[ \t\n\r\v\f]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/', $value, $m)) {
         return 0;
     }
     $number = trim($m[0]);
@@ -38,17 +39,52 @@ function legacy_num($value): int|float
     return (float) $number;
 }
 
+/**
+ * Приборы, показания которых выводятся как у ТСРВ-030: 10 ТСРВ-030(031,032), 41 ТСРВ-033(034), 78 ТСРВ-042.
+ */
+function is_tsrv_device(?int $device_id): bool
+{
+    return in_array($device_id, [10, 41, 78], true);
+}
+
+/**
+ * Ключи показаний и делители (приведение к т, Гкал, ч) для приборов группы ТСРВ.
+ * У ТСРВ-030 интеграторы в секундах, кг и Дж, у ТСРВ-042 в минутах, т и Гкал.
+ *
+ * @return array{time: string, time_divisor: int|float, m1: string, m2: string, m3: string, mass_divisor: int|float, heat: string, heat_divisor: int|float, downtime: string, downtime_divisor: int|float}
+ */
+function tsrv_fields(?int $device_id): array
+{
+    if ($device_id === 78) {
+        return [
+            'time' => 'Tраб_со_ТС1', 'time_divisor' => 60,
+            'm1' => 'M1', 'm2' => 'M2', 'm3' => 'M3', 'mass_divisor' => 1,
+            'heat' => 'Qсо_ТС1', 'heat_divisor' => 1,
+            'downtime' => 'Tпр_со_отк_ТС1', 'downtime_divisor' => 60,
+        ];
+    }
+
+    return [
+        'time' => 'Tнар', 'time_divisor' => 3600,
+        'm1' => 'm1', 'm2' => 'm2', 'm3' => 'm3', 'mass_divisor' => 1000,
+        'heat' => 'W6', 'heat_divisor' => 4186.80174034068,
+        'downtime' => 'Tпр', 'downtime_divisor' => 3600,
+    ];
+}
+
 function calcReadings(Node $node, $date_from, $date_to, $hourly)
 {
     $date_from = $date_from ? (int) $date_from : null;
     $date_to = $date_to ? (int) $date_to : null;
     $code = $node->kod_edinic;
-    if (!$date_from)
-    {
-        if (!$hourly) $date_from = time() - (30 * 24 * 60 * 60);
-        else $date_from = time() - (2 * 24 * 60 * 60);
+    if (! $date_from) {
+        if (! $hourly) {
+            $date_from = time() - (30 * 24 * 60 * 60);
+        } else {
+            $date_from = time() - (2 * 24 * 60 * 60);
+        }
     }
-    if (!$date_to) {
+    if (! $date_to) {
         if ($hourly) {
             $date_to = time() + 18000;
         } else {
@@ -63,8 +99,8 @@ function calcReadings(Node $node, $date_from, $date_to, $hourly)
             ->where('date_reading', '<=', $date_to)->get();
     }
 
-    $date_from = date("d.m.Y", $date_from);
-    $date_to = date("d.m.Y", $date_to);
+    $date_from = date('d.m.Y', $date_from);
+    $date_to = date('d.m.Y', $date_to);
 
     $col_headers = [];
     $reading_rows = [];
@@ -86,7 +122,7 @@ function calcReadings(Node $node, $date_from, $date_to, $hourly)
     }
 
     /******************** ТСРВ ********************/
-    if ($device_id == 10 || $device_id == 41) {
+    if (is_tsrv_device($device_id)) {
         $col_headers[] = 'Дата';
         $col_headers[] = 'ВНР, ч';
         $col_headers[] = 'T1, °C';
@@ -116,7 +152,7 @@ function calcReadings(Node $node, $date_from, $date_to, $hourly)
     }
 
     /******************** ТСРВ-24М ********************/
-    if ($device_id == 49 || $device_id == 33)  {
+    if ($device_id == 49 || $device_id == 33) {
         $col_headers[] = 'Дата';
         $col_headers[] = 'ВНР, ч';
         $col_headers[] = 'T1, °C';
@@ -137,7 +173,7 @@ function calcReadings(Node $node, $date_from, $date_to, $hourly)
 
         /******************** ТВ7 ********************/
         if ($device_id == 65) {
-            if (!$is_first) {
+            if (! $is_first) {
                 $date = $arr['ДатаВремя'] ?? '';
                 $vnr = legacy_num($arr['ВНР_ТВ1'] ?? null);
                 $th = legacy_num($arr['tх_ТВ1'] ?? null);
@@ -149,13 +185,13 @@ function calcReadings(Node $node, $date_from, $date_to, $hourly)
                 $dm = legacy_num($arr['dM_ТВ1'] ?? null);
                 $qtv = legacy_num($arr['Qтв_ТВ1'] ?? null);
                 $qg = legacy_num($arr['Qг_ТВ1'] ?? null);
-				$fail = check_parameters($t1, $t2, $dt, $vnr, $m1, $m2, $dm);
+                $fail = check_parameters($t1, $t2, $dt, $vnr, $m1, $m2, $dm);
 
                 $t = strtotime("$date");
                 if ($hourly) {
-                    $date = date("d.m.Y H:i:s", $t);
+                    $date = date('d.m.Y H:i:s', $t);
                 } else {
-                    $date = date("d.m.Y", $t);
+                    $date = date('d.m.Y', $t);
                 }
                 $vnr = num_format($vnr, 2, ',', ' ');
                 $th = num_format($th, 2, '.', ' ');
@@ -193,7 +229,7 @@ function calcReadings(Node $node, $date_from, $date_to, $hourly)
 
         /******************** ВКТ-7 ********************/
         if ($device_id == 31) {
-            if (!$is_first) {
+            if (! $is_first) {
                 $date = $arr['ДатаВремя'] ?? '';
                 $vnr = legacy_num($arr['ВНР_Тв1'] ?? null);
                 $t1 = legacy_num($arr['t1_Тв1'] ?? null);
@@ -204,17 +240,17 @@ function calcReadings(Node $node, $date_from, $date_to, $hourly)
                 $qo = legacy_num($arr['Qо_Тв1'] ?? null);
                 $qg = legacy_num($arr['Qг_Тв1'] ?? null);
                 $ns = legacy_num($arr['НС_Тв1'] ?? null);
-				if ($code == 2) {
-					$fail = check_parameters($t1 / 100, $t2 / 100, $dt / 100, $vnr, $m1 / 100, $m2 / 100, (legacy_num($arr['M1_Тв1'] ?? null) - legacy_num($arr['M2_Тв1'] ?? null)) / 100);
-				} else {
-					$fail = check_parameters($t1 / 100, $t2 / 100, $dt / 100, $vnr, $m1 / 1000, $m2 / 1000, (legacy_num($arr['M1_Тв1'] ?? null) - legacy_num($arr['M2_Тв1'] ?? null)) / 1000);
-				}
+                if ($code == 2) {
+                    $fail = check_parameters($t1 / 100, $t2 / 100, $dt / 100, $vnr, $m1 / 100, $m2 / 100, (legacy_num($arr['M1_Тв1'] ?? null) - legacy_num($arr['M2_Тв1'] ?? null)) / 100);
+                } else {
+                    $fail = check_parameters($t1 / 100, $t2 / 100, $dt / 100, $vnr, $m1 / 1000, $m2 / 1000, (legacy_num($arr['M1_Тв1'] ?? null) - legacy_num($arr['M2_Тв1'] ?? null)) / 1000);
+                }
 
                 $t = strtotime("$date");
                 if ($hourly) {
-                    $date = date("d.m.Y H:i:s", $t);
+                    $date = date('d.m.Y H:i:s', $t);
                 } else {
-                    $date = date("d.m.Y", $t);
+                    $date = date('d.m.Y', $t);
                 }
                 $vnr = num_format($vnr, 2, '.', ' ');
                 $t1 = num_format($t1 / 100, 2, '.', ' ');
@@ -259,41 +295,42 @@ function calcReadings(Node $node, $date_from, $date_to, $hourly)
         }
 
         /******************** ТСРВ ********************/
-        if ($device_id == 10 || $device_id == 41) {
-            if (!$is_first) {
+        if (is_tsrv_device($device_id)) {
+            if (! $is_first) {
+                $f = tsrv_fields($device_id);
                 $date = $arr['ДатаВремя'] ?? '';
-                $tnar = legacy_num($arr['Tнар'] ?? null);
-                $tnar_prev = legacy_num($arr_prev['Tнар'] ?? null);
+                $tnar = legacy_num($arr[$f['time']] ?? null);
+                $tnar_prev = legacy_num($arr_prev[$f['time']] ?? null);
                 $t1 = legacy_num($arr['t1'] ?? null);
                 $t2 = legacy_num($arr['t2'] ?? null);
                 $t3 = legacy_num($arr['t3'] ?? null);
-                $m1 = legacy_num($arr['m1'] ?? null);
-                $m1_prev = legacy_num($arr_prev['m1'] ?? null);
-                $m2 = legacy_num($arr['m2'] ?? null);
-                $m2_prev = legacy_num($arr_prev['m2'] ?? null);
-                $m3 = legacy_num($arr['m3'] ?? null);
-                $m3_prev = legacy_num($arr_prev['m3'] ?? null);
-                $w = legacy_num($arr['W6'] ?? null);
-                $w_prev = legacy_num($arr_prev['W6'] ?? null);
-				$fail = check_parameters($t1/100, $t2/100, ($t1 - $t2) / 100, ($tnar - $tnar_prev) / 3600, ($m1 - $m1_prev) / 1000, ($m2 - $m2_prev) / 1000, (($m1 - $m1_prev) - ($m2 - $m2_prev)) / 1000);
+                $m1 = legacy_num($arr[$f['m1']] ?? null);
+                $m1_prev = legacy_num($arr_prev[$f['m1']] ?? null);
+                $m2 = legacy_num($arr[$f['m2']] ?? null);
+                $m2_prev = legacy_num($arr_prev[$f['m2']] ?? null);
+                $m3 = legacy_num($arr[$f['m3']] ?? null);
+                $m3_prev = legacy_num($arr_prev[$f['m3']] ?? null);
+                $w = legacy_num($arr[$f['heat']] ?? null);
+                $w_prev = legacy_num($arr_prev[$f['heat']] ?? null);
+                $fail = check_parameters($t1 / 100, $t2 / 100, ($t1 - $t2) / 100, ($tnar - $tnar_prev) / $f['time_divisor'], ($m1 - $m1_prev) / $f['mass_divisor'], ($m2 - $m2_prev) / $f['mass_divisor'], (($m1 - $m1_prev) - ($m2 - $m2_prev)) / $f['mass_divisor']);
 
                 $t = strtotime($date);
                 if ($hourly) {
-                    $date = date("d.m.Y H:i:s", $t);
+                    $date = date('d.m.Y H:i:s', $t);
                 } else {
-                    $date = date("d.m.Y", $t);
+                    $date = date('d.m.Y', $t);
                 }
-                $vnr = num_format((($tnar - $tnar_prev) / 3600), 2, '.', ' ');
+                $vnr = num_format((($tnar - $tnar_prev) / $f['time_divisor']), 2, '.', ' ');
                 $dt = num_format(($t1 - $t2) / 100, 2, '.', ' ');
                 $t1 = num_format($t1 / 100, 2, '.', ' ');
                 $t2 = num_format($t2 / 100, 2, '.', ' ');
                 $t3 = num_format($t3 / 100, 2, '.', ' ');
-                $dm = num_format((($m1 - $m1_prev) - ($m2 - $m2_prev)) / 1000, 3, '.', ' ');
-                $m1 = num_format(($m1 - $m1_prev) / 1000, 3, '.', ' ');
-                $m2 = num_format(($m2 - $m2_prev) / 1000, 3, '.', ' ');
-                $m3 = num_format(($m3 - $m3_prev) / 1000, 3, '.', ' ');
-                $w = num_format(($w - $w_prev) / 4186.80174034068, 3, ',', ' ');
-                //$fail = check_parameters($t1, $t2, $dt, $vnr, $m1, $m2, $dm);
+                $dm = num_format((($m1 - $m1_prev) - ($m2 - $m2_prev)) / $f['mass_divisor'], 3, '.', ' ');
+                $m1 = num_format(($m1 - $m1_prev) / $f['mass_divisor'], 3, '.', ' ');
+                $m2 = num_format(($m2 - $m2_prev) / $f['mass_divisor'], 3, '.', ' ');
+                $m3 = num_format(($m3 - $m3_prev) / $f['mass_divisor'], 3, '.', ' ');
+                $w = num_format(($w - $w_prev) / $f['heat_divisor'], 3, ',', ' ');
+                // $fail = check_parameters($t1, $t2, $dt, $vnr, $m1, $m2, $dm);
 
                 $reading_row[] = $date;
                 $reading_row[] = $vnr;
@@ -314,12 +351,14 @@ function calcReadings(Node $node, $date_from, $date_to, $hourly)
                 }
                 $reading_row[] = $reading->date_reading;
             }
-            if (!$is_first) $reading_rows[] = $reading_row;
+            if (! $is_first) {
+                $reading_rows[] = $reading_row;
+            }
         }
 
         /******************** ТСРВ-24М ********************/
         if ($device_id == 49 || $device_id == 33) {
-            if (!$is_first) {
+            if (! $is_first) {
                 $date = $arr['ДатаВремя'] ?? '';
                 $tnar = legacy_num($arr['Tнар1'] ?? null);
                 $t1 = legacy_num($arr['t11'] ?? null);
@@ -331,21 +370,21 @@ function calcReadings(Node $node, $date_from, $date_to, $hourly)
 
                 $t = strtotime($date);
                 if ($hourly) {
-                    $date = date("d.m.Y H:i:s", $t);
+                    $date = date('d.m.Y H:i:s', $t);
                 } else {
-                    $date = date("d.m.Y", $t);
+                    $date = date('d.m.Y', $t);
                 }
                 $vnr = num_format(($tnar / 60), 2, '.', ' ');
                 $dt = num_format(($t1 - $t2) / 100, 2, '.', ' ');
                 $t1 = num_format($t1 / 100, 2, '.', ' ');
                 $t2 = num_format($t2 / 100, 2, '.', ' ');
                 $dm = num_format(($m1 - $m2), 3, '.', ' ');
-                $m1 = num_format($m1 , 3, '.', ' ');
+                $m1 = num_format($m1, 3, '.', ' ');
                 $m2 = num_format($m2, 3, '.', ' ');
-                $wo = num_format($wo , 3, '.', ' ');
+                $wo = num_format($wo, 3, '.', ' ');
                 $wg = num_format($wg, 3, '.', ' ');
-                //$fail = check_parameters($t1, $t2, $dt, $vnr, $m1, $m2, $dm);
-                $fail = array('fail' => 0, 'fail_message' => '');
+                // $fail = check_parameters($t1, $t2, $dt, $vnr, $m1, $m2, $dm);
+                $fail = ['fail' => 0, 'fail_message' => ''];
 
                 $reading_row[] = $date;
                 $reading_row[] = $vnr;
@@ -365,16 +404,18 @@ function calcReadings(Node $node, $date_from, $date_to, $hourly)
                 }
                 $reading_row[] = $reading->date_reading;
             }
-            if (!$is_first) $reading_rows[] = $reading_row;
+            if (! $is_first) {
+                $reading_rows[] = $reading_row;
+            }
         }
 
         $is_first = false;
         $arr_prev = $arr;
     }
-    $col_headers[] = "Проверено";
+    $col_headers[] = 'Проверено';
 
-    return array($date_from, $date_to, $col_headers, $reading_rows);
-};
+    return [$date_from, $date_to, $col_headers, $reading_rows];
+}
 
 function calc_fail_node(Node $node)
 {
@@ -394,7 +435,7 @@ function calc_fail_node(Node $node)
 
         /******************** ТВ7 ********************/
         if ($device_id == 65) {
-            if (!$is_first) {
+            if (! $is_first) {
                 $vnr = legacy_num($arr['ВНР_ТВ1'] ?? null);
                 $t1 = legacy_num($arr['t1'] ?? null);
                 $t2 = legacy_num($arr['t2'] ?? null);
@@ -420,7 +461,7 @@ function calc_fail_node(Node $node)
 
         /******************** ВКТ-7 ********************/
         if ($device_id == 31) {
-            if (!$is_first) {
+            if (! $is_first) {
                 $vnr = legacy_num($arr['ВНР_Тв1'] ?? null);
                 $t1 = legacy_num($arr['t1_Тв1'] ?? null);
                 $t2 = legacy_num($arr['t2_Тв1'] ?? null);
@@ -432,16 +473,14 @@ function calc_fail_node(Node $node)
                 $t1 = num_format($t1 / 100, 2, '.', ' ');
                 $t2 = num_format($t2 / 100, 2, '.', ' ');
                 $dt = num_format($dt / 100, 2, '.', ' ');
-				if ($m1=='')
-				{
-					$m1 = 0;
-                	$m1 = num_format($m1 / 1000, 3, '.', ' ');
-				}
-				if ($m2=='')
-				{
-					$m2 = 0;
-                	$m2 = num_format($m2 / 1000, 3, '.', ' ');
-				}
+                if ($m1 == '') {
+                    $m1 = 0;
+                    $m1 = num_format($m1 / 1000, 3, '.', ' ');
+                }
+                if ($m2 == '') {
+                    $m2 = 0;
+                    $m2 = num_format($m2 / 1000, 3, '.', ' ');
+                }
                 $dm = num_format((legacy_num($arr['M1_Тв1'] ?? null) - legacy_num($arr['M2_Тв1'] ?? null)) / 1000, 2, '.', ' ');
                 $fail = check_parameters($t1, $t2, $dt, $vnr, $m1, $m2, $dm);
                 if ($reading->ignore_fail) {
@@ -452,56 +491,51 @@ function calc_fail_node(Node $node)
         }
 
         /******************** ТСРВ ********************/
-        if ($device_id == 10 || $device_id == 41) {
-            if (!$is_first) {
-                $tnar = legacy_num($arr['Tнар'] ?? null);
-                $tnar_prev = legacy_num($arr_prev['Tнар'] ?? null);
+        if (is_tsrv_device($device_id)) {
+            if (! $is_first) {
+                $f = tsrv_fields($device_id);
+                $tnar = legacy_num($arr[$f['time']] ?? null);
+                $tnar_prev = legacy_num($arr_prev[$f['time']] ?? null);
 
                 $t1 = legacy_num($arr['t1'] ?? null);
                 $t2 = legacy_num($arr['t2'] ?? null);
-                $m1 = legacy_num($arr['m1'] ?? null);
-                $m1_prev = legacy_num($arr_prev['m1'] ?? null);
-                $m2 = legacy_num($arr['m2'] ?? null);
-                $m2_prev = legacy_num($arr_prev['m2'] ?? null);
+                $m1 = legacy_num($arr[$f['m1']] ?? null);
+                $m1_prev = legacy_num($arr_prev[$f['m1']] ?? null);
+                $m2 = legacy_num($arr[$f['m2']] ?? null);
+                $m2_prev = legacy_num($arr_prev[$f['m2']] ?? null);
 
-				if ($tnar == '')
-				{
-					$tnar = 0;
-				}
-				if ($tnar_prev == '')
-				{
-					$tnar_prev = 0;
-				}
-                $vnr = num_format((($tnar - $tnar_prev) / 3600), 2, '.', ' ');
-				if ($t1 == '') {
-					$t1 = 0;
-				}
-				if ($t2 == '') {
-					$t2 = 0;
-				}			
+                if ($tnar == '') {
+                    $tnar = 0;
+                }
+                if ($tnar_prev == '') {
+                    $tnar_prev = 0;
+                }
+                $vnr = num_format((($tnar - $tnar_prev) / $f['time_divisor']), 2, '.', ' ');
+                if ($t1 == '') {
+                    $t1 = 0;
+                }
+                if ($t2 == '') {
+                    $t2 = 0;
+                }
                 $dt = num_format(($t1 - $t2) / 100, 2, '.', '');
                 $t1 = num_format($t1 / 100, 2, '.', '');
                 $t2 = num_format($t2 / 100, 2, '.', '');
-				if ($m1 == '')
-				{
-					$m1 = 0;
-				}
-				if ($m1_prev == '')
-				{
-					$m1_prev = 0;
-				}
-				if ($m2 == '')
-				{
-					$m2 = 0;
-				}
-				if ($m2_prev == '')
-				{
-					$m2_prev = 0;
-				}
-				
-                $dm = num_format((($m1 - $m1_prev) - ($m2 - $m2_prev)) / 1000, 3, '.', '');
-                $m1 = num_format(($m1 - $m1_prev) / 1000, 3, '.', '');
-                $m2 = num_format(($m2 - $m2_prev) / 1000, 3, '.', '');
+                if ($m1 == '') {
+                    $m1 = 0;
+                }
+                if ($m1_prev == '') {
+                    $m1_prev = 0;
+                }
+                if ($m2 == '') {
+                    $m2 = 0;
+                }
+                if ($m2_prev == '') {
+                    $m2_prev = 0;
+                }
+
+                $dm = num_format((($m1 - $m1_prev) - ($m2 - $m2_prev)) / $f['mass_divisor'], 3, '.', '');
+                $m1 = num_format(($m1 - $m1_prev) / $f['mass_divisor'], 3, '.', '');
+                $m2 = num_format(($m2 - $m2_prev) / $f['mass_divisor'], 3, '.', '');
                 $fail = check_parameters($t1, $t2, $dt, $vnr, $m1, $m2, $dm);
                 if ($reading->ignore_fail) {
                     $fail['fail'] = false;
@@ -510,42 +544,57 @@ function calc_fail_node(Node $node)
             }
         }
 
-        if ($device_id == 49 || $device_id == 33)  {
-            $fail = array('fail' => 0, 'fail_message' => '');
+        if ($device_id == 49 || $device_id == 33) {
+            $fail = ['fail' => 0, 'fail_message' => ''];
         }
 
         $is_first = false;
         $arr_prev = $arr;
-        if ($fail['fail']) break;
+        if ($fail['fail']) {
+            break;
+        }
     }
-    return $fail;
-};
 
+    return $fail;
+}
 
 function russianMonth($month)
 {
     $m = '';
-    switch ($month){
-        case 1: $m='январь'; break;
-        case 2: $m='февраль'; break;
-        case 3: $m='март'; break;
-        case 4: $m='апрель'; break;
-        case 5: $m='май'; break;
-        case 6: $m='июнь'; break;
-        case 7: $m='июль'; break;
-        case 8: $m='август'; break;
-        case 9: $m='сентябрь'; break;
-        case 10: $m='октябрь'; break;
-        case 11: $m='ноябрь'; break;
-        case 12: $m='декабрь'; break;
+    switch ($month) {
+        case 1: $m = 'январь';
+            break;
+        case 2: $m = 'февраль';
+            break;
+        case 3: $m = 'март';
+            break;
+        case 4: $m = 'апрель';
+            break;
+        case 5: $m = 'май';
+            break;
+        case 6: $m = 'июнь';
+            break;
+        case 7: $m = 'июль';
+            break;
+        case 8: $m = 'август';
+            break;
+        case 9: $m = 'сентябрь';
+            break;
+        case 10: $m = 'октябрь';
+            break;
+        case 11: $m = 'ноябрь';
+            break;
+        case 12: $m = 'декабрь';
+            break;
     }
 
     return $m;
-};
+}
 
-function num_format($number, $decimals = 0, $dec_point = ".", $thousands_sep = ",")
+function num_format($number, $decimals = 0, $dec_point = '.', $thousands_sep = ',')
 {
     $number = legacy_num($number);
+
     return number_format($number, $decimals, $dec_point, $thousands_sep);
 }
 
@@ -554,57 +603,56 @@ function check_parameters($t1, $t2, $dt, $vnr, $m1, $m2, $dm)
     [$t1, $t2, $dt, $vnr, $m1, $m2, $dm] = array_map('legacy_num', [$t1, $t2, $dt, $vnr, $m1, $m2, $dm]);
 
     if ($fail = ($t1 > 90)) {
-        return array('fail' => $fail, 'fail_message' => 'Параметр t1 > 90.');
+        return ['fail' => $fail, 'fail_message' => 'Параметр t1 > 90.'];
     }
 
     if ($fail = ($t2 > 90)) {
-        return array('fail' => $fail, 'fail_message' => 'Параметр t2 > 90.');
+        return ['fail' => $fail, 'fail_message' => 'Параметр t2 > 90.'];
     }
 
     if ($fail = ($dt < 0)) {
-        return array('fail' => $fail, 'fail_message' => 'Параметр dt < 0.');
+        return ['fail' => $fail, 'fail_message' => 'Параметр dt < 0.'];
     }
-	
-	if ($fail = (abs($dt) > 30)) {
-		return array('fail' => $fail, 'fail_message' => 'Параметр dt > 25.');
-	}
+
+    if ($fail = (abs($dt) > 30)) {
+        return ['fail' => $fail, 'fail_message' => 'Параметр dt > 25.'];
+    }
 
     if ($fail = (abs($dm) > ($m1 + $m2) * 0.005)) {
-        return array('fail' => $fail, 'fail_message' => 'Значение abs($dm) превышает ($m1 + $m2) * 0.005.');
+        return ['fail' => $fail, 'fail_message' => 'Значение abs($dm) превышает ($m1 + $m2) * 0.005.'];
     }
-	
-	if ($fail = ($dm < -0.1)) {
-		return array('fail' => $fail, 'fail_message' => 'Параметр dm < -0.1.');
-	}	
+
+    if ($fail = ($dm < -0.1)) {
+        return ['fail' => $fail, 'fail_message' => 'Параметр dm < -0.1.'];
+    }
 
     if ($fail = ($t1 < 0)) {
-        return array('fail' => $fail, 'fail_message' => 'Параметр t1 < 0.0.');
+        return ['fail' => $fail, 'fail_message' => 'Параметр t1 < 0.0.'];
     }
 
     if ($fail = ($t2 < 0)) {
-        return array('fail' => $fail, 'fail_message' => 'Параметр t2 < 0.0.');
+        return ['fail' => $fail, 'fail_message' => 'Параметр t2 < 0.0.'];
     }
 
     if ($fail = (($t1 > $t2) && (($m1 == 0) && ($m2 != 0)))) {
-        return array('fail' => $fail, 'fail_message' => 'Отсутствует m1.');
+        return ['fail' => $fail, 'fail_message' => 'Отсутствует m1.'];
     }
 
     if ($fail = (($t1 > $t2) && (($m1 != 0) && ($m2 == 0)))) {
-        return array('fail' => $fail, 'fail_message' => 'Отсутствует m2.');
+        return ['fail' => $fail, 'fail_message' => 'Отсутствует m2.'];
     }
 
     if ($fail = (($t1 > $t2) && (($m1 == 0) && ($m2 == 0)))) {
-        return array('fail' => $fail, 'fail_message' => 'Отсутствуют m1 и m2.');
+        return ['fail' => $fail, 'fail_message' => 'Отсутствуют m1 и m2.'];
     }
 
     if ($fail = ($vnr < 8)) {
-        return array('fail' => $fail, 'fail_message' => 'ВНР меньше 8.');
-    }
-	
-	if ($fail = ($vnr > 24)) {
-        return array('fail' => $fail, 'fail_message' => 'ВНР больше 24.');
+        return ['fail' => $fail, 'fail_message' => 'ВНР меньше 8.'];
     }
 
+    if ($fail = ($vnr > 24)) {
+        return ['fail' => $fail, 'fail_message' => 'ВНР больше 24.'];
+    }
 
-    return array('fail' => 0, 'fail_message' => '');
+    return ['fail' => 0, 'fail_message' => ''];
 }
