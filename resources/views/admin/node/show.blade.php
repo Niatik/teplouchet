@@ -42,11 +42,11 @@
                                     </tr>
                                     <tr>
                                         <td><strong>Тип прибора</strong></td>
-                                        <td>{{$node->device['name']}}</td>
+                                        <td>{{$node->device?->name}}</td>
                                     </tr>
                                     <tr>
                                         <td><strong>Обслуживающий</strong></td>
-                                        <td>{{ $node->employee['name'] }}</td>
+                                        <td>{{ $node->employee?->name }}</td>
                                     </tr>
                                 </tbody>
                             </table>
@@ -76,17 +76,17 @@
                 </div>
                 <div class="modal-body">
                     <i class="fa fa-question-circle fa-lg"></i> &nbsp;
-                    Вы уверены что хотите отсоединить этого пользователя?
+                    Вы уверены что хотите удалить этот узел?
                 </div>
                 <div class="modal-footer">
-                    <form method="POST" action="/nodes/{{ $node->id }}">
+                    <form method="POST" action="/admin/nodes/{{ $node->mark_hash }}">
                         <input type="hidden" name="_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="_method" value="DELETE">
                         <button type="button" class="btn btn-default" data-dismiss="modal">
                             Закрыть
                         </button>
                         <button type="submit" class="btn btn-danger">
-                            <i class="fa fa-unlink"></i> Отсоединить
+                            <i class="fa fa-trash"></i> Удалить
                         </button>
                     </form>
                 </div>

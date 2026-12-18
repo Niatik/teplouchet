@@ -26,7 +26,7 @@
                 <tr>
                     <td>{{ $node->name }}</td>
                     <td>{{ $node->address}}</td>
-                    <td>{{ $node->device['name'] }}</td>
+                    <td>{{ $node->device?->name }}</td>
                     <td>{{ $node->mark }}</td>
                     <td>
                         <a href="#modal-detach-node" class="btn btn-md btn-danger btn-block" data-toggle="modal"

@@ -48,9 +48,9 @@
                         @endif
                             <td>{{ $node->name }}</td>
                             <td>{{ $node->address }}</td>
-                            <td>{{ $node->device['name'] }}</td>
+                            <td>{{ $node->device?->name }}</td>
                             <td>{{ $node->mark }}</td>
-                            <td>{{ $node->employee['name'] }}</td>
+                            <td>{{ $node->employee?->name }}</td>
                             <td>{{ $node->message_reading }}</td>
                             <td>{{ date("d.m.Y", $node->date_reading) }}</td>
                                 <td style="text-align: center">

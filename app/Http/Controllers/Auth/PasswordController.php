@@ -1,38 +1,61 @@
-<?php namespace App\Http\Controllers\Auth;
+<?php
+
+namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Contracts\Auth\Guard;
-use Illuminate\Contracts\Auth\PasswordBroker;
-use Illuminate\Foundation\Auth\ResetsPasswords;
+use App\Models\User;
+use Illuminate\Auth\Events\PasswordReset;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Str;
 
-class PasswordController extends Controller {
+class PasswordController extends Controller
+{
+    public function getEmail()
+    {
+        return view('auth.password');
+    }
 
-	/*
-	|--------------------------------------------------------------------------
-	| Password Reset Controller
-	|--------------------------------------------------------------------------
-	|
-	| This controller is responsible for handling password reset requests
-	| and uses a simple trait to include this behavior. You're free to
-	| explore this trait and override any methods you wish to tweak.
-	|
-	*/
+    public function postEmail(Request $request): RedirectResponse
+    {
+        $request->validate(['email' => 'required|email']);
 
-	use ResetsPasswords;
+        $status = Password::sendResetLink($request->only('email'));
 
-	/**
-	 * Create a new password controller instance.
-	 *
-	 * @param  \Illuminate\Contracts\Auth\Guard  $auth
-	 * @param  \Illuminate\Contracts\Auth\PasswordBroker  $passwords
-	 * @return void
-	 */
-	public function __construct(Guard $auth, PasswordBroker $passwords)
-	{
-		$this->auth = $auth;
-		$this->passwords = $passwords;
+        if ($status === Password::RESET_LINK_SENT) {
+            return back()->with('status', __($status));
+        }
 
-		$this->middleware('guest');
-	}
+        return back()->withInput($request->only('email'))->withErrors(['email' => __($status)]);
+    }
 
+    public function getReset(string $token)
+    {
+        return view('auth.reset', compact('token'));
+    }
+
+    public function postReset(Request $request): RedirectResponse
+    {
+        $credentials = $request->validate([
+            'token' => 'required',
+            'email' => 'required|email',
+            'password' => 'required|confirmed|min:6',
+        ]);
+
+        $status = Password::reset($credentials, function (User $user, string $password) {
+            $user->forceFill(['password' => $password, 'remember_token' => Str::random(60)])->save();
+            event(new PasswordReset($user));
+            Auth::login($user);
+        });
+
+        if ($status === Password::PASSWORD_RESET) {
+            $request->session()->regenerate();
+
+            return redirect('/');
+        }
+
+        return back()->withInput($request->only('email'))->withErrors(['email' => __($status)]);
+    }
 }

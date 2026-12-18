@@ -1,29 +1,21 @@
-<?php namespace App\Http\Requests;
+<?php
 
-use App\Http\Requests\Request;
+namespace App\Http\Requests;
 
-class EmployeeFormRequest extends Request {
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
-	/**
-	 * Determine if the user is authorized to make this request.
-	 *
-	 * @return bool
-	 */
-	public function authorize()
-	{
-		return true;
-	}
+class EmployeeFormRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return true;
+    }
 
-	/**
-	 * Get the validation rules that apply to the request.
-	 *
-	 * @return array
-	 */
-	public function rules()
-	{
-		return [
-			'name' => 'required|unique:employees|max:255',
-		];
-	}
-
+    public function rules(): array
+    {
+        return [
+            'name' => ['required', 'max:255', Rule::unique('employees', 'name')->ignore($this->route('employee'))],
+        ];
+    }
 }

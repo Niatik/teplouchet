@@ -1,156 +1,131 @@
-<?php namespace App\Http\Controllers;
+<?php
 
+namespace App\Http\Controllers;
+
+use App\Models\Node;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Carbon\Carbon;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Input;
-use Illuminate\Support\Facades\Redirect;
-use App\Node;
 
 class NodeController extends Controller
 {
-
-	/**
-	 * Display a listing of the resource.
-	 *
-	 * @return Response
-	 */
-	public function index()
-	{
-		$user = Auth::user();
-		$nodes = $user->nodes()->with('device')->with('employee')->get();
+    public function index()
+    {
+        $nodes = Auth::user()->nodes()->with('device')->with('employee')->get();
         foreach ($nodes as $node) {
             $fail = calc_fail_node($node);
             $node['fail_readings'] = $fail['fail'];
-            $node['message_reading'] = $node['message_reading'] + $fail['fail_message'];
+            $node['message_reading'] = $node['message_reading'].'. '.$fail['fail_message'];
         }
-		return view('node.index', compact('nodes'));
-	}
 
-	/**
-	 * Display the specified resource.
-	 *
-	 * @param  int $id
-	 * @return Response
-	 */
-	public function show(Request $request, Node $node)
-	{
-
-		return view("node.show", compact('node'));
-	}
-
-	public function updateHourlyRange(Node $node)
-	{
-		$input = Input::all();
-		$date_from = $input['date_from'];
-		$date_to = $input['date_to'];
-		$day = substr($date_from, 0, 2);
-		$month = substr($date_from, 3, 2);
-		$year = substr($date_from, 6, 4);
-		$date_from = mktime(0, 0, 0, $month, $day, $year);
-		$day = substr($date_to, 0, 2);
-		$month = substr($date_to, 3, 2);
-		$year = substr($date_to, 6, 4);
-		$date_to = mktime(23, 59, 59, $month, $day, $year);
-		return Redirect::route('nodes.hourlyreadings', array('nodes' => $node->mark_hash, 'from' => $date_from, 'to' => $date_to));
-	}
-
-    public function updateDailyRange(Node $node)
-    {
-        $input = Input::all();
-        $date_from = $input['date_from'];
-        $date_to = $input['date_to'];
-        $day = substr($date_from, 0, 2);
-        $month = substr($date_from, 3, 2);
-        $year = substr($date_from, 6, 4);
-        $date_from = mktime(0, 0, 0, $month, $day, $year);
-        $day = substr($date_to, 0, 2);
-        $month = substr($date_to, 3, 2);
-        $year = substr($date_to, 6, 4);
-        $date_to = mktime(0, 0, 0, $month, $day, $year);
-        return Redirect::route('nodes.dailyreadings', array('nodes' => $node->mark_hash, 'from' => $date_from, 'to' => $date_to));
+        return view('node.index', compact('nodes'));
     }
 
+    public function show(Node $node)
+    {
+        return view('node.show', compact('node'));
+    }
+
+    public function updateHourlyRange(Request $request, Node $node): RedirectResponse
+    {
+        [$date_from, $date_to] = $this->readRange($request, true);
+
+        return redirect()->route('nodes.hourlyreadings', ['node' => $node->mark_hash, 'from' => $date_from, 'to' => $date_to]);
+    }
+
+    public function updateDailyRange(Request $request, Node $node): RedirectResponse
+    {
+        [$date_from, $date_to] = $this->readRange($request, false);
+
+        return redirect()->route('nodes.dailyreadings', ['node' => $node->mark_hash, 'from' => $date_from, 'to' => $date_to]);
+    }
 
     public function getDailyReadings(Request $request, Node $node)
     {
-        $is_hourly = false;
-        $date_from = $request->get('from');
-        $date_to = $request->get('to');
-
-        list($date_from, $date_to, $col_headers, $reading_rows) = calcReadings($node, $date_from, $date_to, $is_hourly);
-
-        return view("node.readings", compact('reading_rows', 'node', 'col_headers', 'date_from', 'date_to', 'is_hourly'));
+        return $this->readings($request, $node, false);
     }
 
-	public function getHourlyReadings(Request $request, Node $node)
-	{
-        $is_hourly = true;
-		$date_from = $request->get('from');
-		$date_to = $request->get('to');
-
-		list($date_from, $date_to, $col_headers, $reading_rows) = calcReadings($node, $date_from, $date_to, $is_hourly);
-
-		return view("node.readings", compact('reading_rows', 'node', 'col_headers', 'date_from', 'date_to', 'is_hourly'));
-	}
-
-	public function dailyReport(Node $node)
+    public function getHourlyReadings(Request $request, Node $node)
     {
-        return $this->report($node, false);
+        return $this->readings($request, $node, true);
     }
 
-    public function hourlyReport(Node $node)
+    private function readings(Request $request, Node $node, bool $is_hourly)
     {
-        return $this->report($node, true);
+        $request->validate(['from' => 'nullable|integer', 'to' => 'nullable|integer']);
+
+        [$date_from, $date_to, $col_headers, $reading_rows] = calcReadings($node, $request->query('from'), $request->query('to'), $is_hourly);
+
+        return view('node.readings', compact('reading_rows', 'node', 'col_headers', 'date_from', 'date_to', 'is_hourly'));
     }
 
-	public function report(Node $node, $is_hourly)
-	{
-		$input = Input::all();
-		$date_from = $input['date_from'];
-		$date_to = $input['date_to'];
-		$day = substr($date_from, 0, 2);
-		$month = substr($date_from, 3, 2);
-		$year = substr($date_from, 6, 4);
-		$period = 'за ' . russianMonth($month) . ' ' . $year . 'г.';
-		$date_from = mktime(0, 0, 0, $month, $day, $year);
-		$day = substr($date_to, 0, 2);
-		$month = substr($date_to, 3, 2);
-		$year = substr($date_to, 6, 4);
-		if ($is_hourly)
-        {
-            $date_to = mktime(23, 59, 59, $month, $day, $year);
-        } else {
-            $date_to = mktime(0, 0, 0, $month, $day, $year);
+    public function dailyReport(Request $request, Node $node)
+    {
+        return $this->report($request, $node, false);
+    }
+
+    public function hourlyReport(Request $request, Node $node)
+    {
+        return $this->report($request, $node, true);
+    }
+
+    /**
+     * Границы периода из полей date_from / date_to (дд.мм.гггг) в unix-время.
+     * Для почасовых данных конец периода — 23:59:59, для суточных — 00:00:00.
+     *
+     * @return array{0: int, 1: int}
+     */
+    private function readRange(Request $request, bool $is_hourly): array
+    {
+        $request->validate([
+            'date_from' => 'required|date_format:d.m.Y',
+            'date_to' => 'required|date_format:d.m.Y',
+        ]);
+
+        $date_from = Carbon::createFromFormat('!d.m.Y', $request->input('date_from'));
+        $date_to = Carbon::createFromFormat('!d.m.Y', $request->input('date_to'));
+        if ($is_hourly) {
+            $date_to->setTime(23, 59, 59);
         }
 
-		$device_id = $node->device['id'];
+        return [$date_from->getTimestamp(), $date_to->getTimestamp()];
+    }
 
-		$col_headers_sum = [];
-		$reading_rows_sum = [];
-		$col_headers = [];
-		$reading_rows = [];
+    public function report(Request $request, Node $node, bool $is_hourly)
+    {
+        [$date_from, $date_to] = $this->readRange($request, $is_hourly);
 
-		if ($device_id == 31) {
-			list($col_headers_sum, $col_headers, $reading_rows_sum, $reading_rows) = $this->report_vkt7($node, $col_headers_sum, $col_headers, $date_from, $reading_rows_sum, $date_to, $reading_rows, $is_hourly);
-		}
+        $period = 'за '.russianMonth((int) date('n', $date_from)).' '.date('Y', $date_from).'г.';
 
-		if ($device_id == 10 || $device_id == 41) {
-			list($col_headers_sum, $col_headers, $reading_rows_sum, $reading_rows) = $this->report_tsrv($node, $col_headers_sum, $col_headers, $date_from, $date_to, $reading_rows_sum, $reading_rows, $is_hourly);
-		}
+        $device_id = $node->device?->id;
 
-		if ($device_id == 65) {
-			list($col_headers_sum, $col_headers, $reading_rows_sum, $reading_rows) = $this->report_tv7($node, $col_headers_sum, $col_headers, $date_from, $date_to, $reading_rows_sum, $reading_rows, $is_hourly);
-		}
+        $col_headers_sum = [];
+        $reading_rows_sum = [];
+        $col_headers = [];
+        $reading_rows = [];
 
-		if ($device_id == 49 || $device_id == 33) {
-            list($col_headers_sum, $col_headers, $reading_rows_sum, $reading_rows) = $this->report_tsrv24m($node, $col_headers_sum, $col_headers, $date_from, $date_to, $reading_rows_sum, $reading_rows, $is_hourly);
+        if ($device_id == 31) {
+            [$col_headers_sum, $col_headers, $reading_rows_sum, $reading_rows] = $this->report_vkt7($node, $col_headers_sum, $col_headers, $date_from, $reading_rows_sum, $date_to, $reading_rows, $is_hourly);
         }
 
-		$pdf = \PDF::loadView("node.report", compact('reading_rows', 'col_headers', 'reading_rows_sum', 'col_headers_sum', 'period', 'node', 'fail'), [], 'UTF-8')->setPaper('a4')->setOrientation('landscape');
-		return $pdf->stream();
-		return view("node.report", compact('reading_rows', 'col_headers', 'reading_rows_sum', 'col_headers_sum', 'period', 'node', 'fail'));
+        if ($device_id == 10 || $device_id == 41) {
+            [$col_headers_sum, $col_headers, $reading_rows_sum, $reading_rows] = $this->report_tsrv($node, $col_headers_sum, $col_headers, $date_from, $date_to, $reading_rows_sum, $reading_rows, $is_hourly);
+        }
 
-	}
+        if ($device_id == 65) {
+            [$col_headers_sum, $col_headers, $reading_rows_sum, $reading_rows] = $this->report_tv7($node, $col_headers_sum, $col_headers, $date_from, $date_to, $reading_rows_sum, $reading_rows, $is_hourly);
+        }
+
+        if ($device_id == 49 || $device_id == 33) {
+            [$col_headers_sum, $col_headers, $reading_rows_sum, $reading_rows] = $this->report_tsrv24m($node, $col_headers_sum, $col_headers, $date_from, $date_to, $reading_rows_sum, $reading_rows, $is_hourly);
+        }
+
+        return Pdf::loadView('node.report', compact('reading_rows', 'col_headers', 'reading_rows_sum', 'col_headers_sum', 'period', 'node'))
+            ->setPaper('a4', 'landscape')
+            ->stream();
+    }
 
 	/**
 	 * @param Node $node
@@ -177,12 +152,12 @@ class NodeController extends Controller
 
         $col_headers[] = 'Дата';
         $col_headers[] = 'ВНР, ч';
-        $col_headers[] = 't1, &deg;C';
-        $col_headers[] = 't2, &deg;C';
-        $col_headers[] = '&Delta;t, &deg;C';
+        $col_headers[] = 't1, °C';
+        $col_headers[] = 't2, °C';
+        $col_headers[] = 'Δt, °C';
         $col_headers[] = 'M1, т';
         $col_headers[] = 'M2, т';
-        $col_headers[] = '&Delta;M, т';
+        $col_headers[] = 'ΔM, т';
         $col_headers[] = 'Qобщ, Гкал';
         $col_headers[] = 'Qг, Гкал';
         $col_headers[] = 'НС';
@@ -221,22 +196,22 @@ class NodeController extends Controller
 
         if (!$is_hourly) {
             foreach ($readings_prev as $reading) {
-                $arr = json_decode($reading->data_reading, true);
-                if ($arr['Qо_Тв1_итог']) {
-                    $m1_sum = $m1_sum + $arr['M1_Тв1_итог'];
-                    $m2_sum = $m2_sum + $arr['M2_Тв1_итог'];
-                    $qo_sum = $qo_sum + $arr['Qо_Тв1_итог'];
-                    $qg_sum = $qg_sum + $arr['Qг_Тв1_итог'];
-                    $vnr_sum = $vnr_sum + $arr['ВНР_Тв1_итог'];
-                    $vos_sum = $vos_sum + $arr['ВОС_Тв1_итог'];
+                $arr = json_decode($reading->data_reading, true) ?: [];
+                if ($arr['Qо_Тв1_итог'] ?? null) {
+                    $m1_sum = $m1_sum + legacy_num($arr['M1_Тв1_итог'] ?? null);
+                    $m2_sum = $m2_sum + legacy_num($arr['M2_Тв1_итог'] ?? null);
+                    $qo_sum = $qo_sum + legacy_num($arr['Qо_Тв1_итог'] ?? null);
+                    $qg_sum = $qg_sum + legacy_num($arr['Qг_Тв1_итог'] ?? null);
+                    $vnr_sum = $vnr_sum + legacy_num($arr['ВНР_Тв1_итог'] ?? null);
+                    $vos_sum = $vos_sum + legacy_num($arr['ВОС_Тв1_итог'] ?? null);
                     break;
                 }
-                $m1_sum = $m1_sum + $arr['M1_Тв1'];
-                $m2_sum = $m2_sum + $arr['M2_Тв1'];
-                $qo_sum = $qo_sum + $arr['Qо_Тв1'];
-                $qg_sum = $qg_sum + $arr['Qг_Тв1'];
-                $vnr_sum = $vnr_sum + $arr['ВНР_Тв1'];
-                $vos_sum = $vos_sum + $arr['ВОС_Тв1'];
+                $m1_sum = $m1_sum + legacy_num($arr['M1_Тв1'] ?? null);
+                $m2_sum = $m2_sum + legacy_num($arr['M2_Тв1'] ?? null);
+                $qo_sum = $qo_sum + legacy_num($arr['Qо_Тв1'] ?? null);
+                $qg_sum = $qg_sum + legacy_num($arr['Qг_Тв1'] ?? null);
+                $vnr_sum = $vnr_sum + legacy_num($arr['ВНР_Тв1'] ?? null);
+                $vos_sum = $vos_sum + legacy_num($arr['ВОС_Тв1'] ?? null);
             }
 
             if ($code == 3) {
@@ -271,20 +246,20 @@ class NodeController extends Controller
                 ->where('date_reading', '<=', $date_to)->get();
         }
 		foreach ($readings as $reading) {
-			$arr = json_decode($reading->data_reading, true);
+			$arr = json_decode($reading->data_reading, true) ?: [];
 			$reading_row = [];
 
-            $date = $arr['ДатаВремя'];
-			$vnr = $arr['ВНР_Тв1'];
-			$t1 = $arr['t1_Тв1'];
-			$t2 = $arr['t2_Тв1'];
-			$dt = $arr['dt_Тв1'];
-			$m1 = $arr['M1_Тв1'];
-			$m2 = $arr['M2_Тв1'];
-			$qo = $arr['Qо_Тв1'];
-			$qg = $arr['Qг_Тв1'];
-			$ns = $arr['НС_Тв1'];
-			$vos = $arr['ВОС_Тв1'];
+            $date = $arr['ДатаВремя'] ?? '';
+			$vnr = legacy_num($arr['ВНР_Тв1'] ?? null);
+			$t1 = legacy_num($arr['t1_Тв1'] ?? null);
+			$t2 = legacy_num($arr['t2_Тв1'] ?? null);
+			$dt = legacy_num($arr['dt_Тв1'] ?? null);
+			$m1 = legacy_num($arr['M1_Тв1'] ?? null);
+			$m2 = legacy_num($arr['M2_Тв1'] ?? null);
+			$qo = legacy_num($arr['Qо_Тв1'] ?? null);
+			$qg = legacy_num($arr['Qг_Тв1'] ?? null);
+			$ns = legacy_num($arr['НС_Тв1'] ?? null);
+			$vos = legacy_num($arr['ВОС_Тв1'] ?? null);
 
             $vnr_total = $vnr_total + $vnr;
             $t1_total = $t1_total + $t1;
@@ -292,7 +267,7 @@ class NodeController extends Controller
             $dt_total = $dt_total + $dt;
             $m1_total = $m1_total + $m1;
             $m2_total = $m2_total + $m2;
-            $dm_total = $dm_total + (($arr['M1_Тв1'] - $arr['M2_Тв1'])/1000);
+            $dm_total = $dm_total + ((legacy_num($arr['M1_Тв1'] ?? null) - legacy_num($arr['M2_Тв1'] ?? null))/1000);
             $qo_total = $qo_total + $qo;
             $qg_total = $qg_total + $qg;
             $num_records++;
@@ -319,20 +294,20 @@ class NodeController extends Controller
 			if ($code == 3) {
                 $m1 = num_format($m1 / 1000, 3, ',', ' ');
                 $m2 = num_format($m2 / 1000, 3, ',', ' ');
-                $dm = num_format(($arr['M1_Тв1'] - $arr['M2_Тв1']) / 1000, 2, ',', ' ');
+                $dm = num_format((legacy_num($arr['M1_Тв1'] ?? null) - legacy_num($arr['M2_Тв1'] ?? null)) / 1000, 2, ',', ' ');
                 $qo = num_format($qo / 10000, 2, ',', ' ');
                 $qg = num_format($qg / 10000, 2, ',', ' ');
             } else {
                 $m1 = num_format($m1 / 100, 3, ',', ' ');
                 $m2 = num_format($m2 / 100, 3, ',', ' ');
-                $dm = num_format(($arr['M1_Тв1'] - $arr['M2_Тв1']) / 100, 2, ',', ' ');
+                $dm = num_format((legacy_num($arr['M1_Тв1'] ?? null) - legacy_num($arr['M2_Тв1'] ?? null)) / 100, 2, ',', ' ');
                 $qo = num_format($qo / 1000, 2, ',', ' ');
                 $qg = num_format($qg / 1000, 2, ',', ' ');
             }
 
-            $fail = ($t1 > 90) || ($t2 > 90) || ($dt < 0) || ($vnr != 24) || (abs($dm) > ($m1 + $m2) * 0.04) ||
-                ($t1 < 0) || ($t2 < 0);
-            $fail2 = ($t1 > $t2) && ($m1 == 0) && ($m2 == 0);
+            $fail = (legacy_num($t1) > 90) || (legacy_num($t2) > 90) || (legacy_num($dt) < 0) || (legacy_num($vnr) != 24) || (abs(legacy_num($dm)) > (legacy_num($m1) + legacy_num($m2)) * 0.04) ||
+                (legacy_num($t1) < 0) || (legacy_num($t2) < 0);
+            $fail2 = ($t1 > $t2) && (legacy_num($m1) == 0) && (legacy_num($m2) == 0);
             $fail = $fail || $fail2;
 
 			$reading_row[] = $date;
@@ -446,12 +421,12 @@ class NodeController extends Controller
 
 		$col_headers[] = 'Дата';
 		$col_headers[] = 'ВНР, ч';
-		$col_headers[] = 't1, &deg;C';
-		$col_headers[] = 't2, &deg;C';
-		$col_headers[] = '&Delta;t, &deg;C';
+		$col_headers[] = 't1, °C';
+		$col_headers[] = 't2, °C';
+		$col_headers[] = 'Δt, °C';
 		$col_headers[] = 'M1, т';
 		$col_headers[] = 'M2, т';
-		$col_headers[] = '&Delta;M, т';
+		$col_headers[] = 'ΔM, т';
 		$col_headers[] = 'W, Гкал';
 
         $vnr_total = 0;
@@ -477,12 +452,12 @@ class NodeController extends Controller
         if (!$is_hourly) {
             if (count($readings)) {
                 $arr = json_decode($readings[0]->data_reading, true);
-                $date = $arr['ДатаВремя'];
+                $date = $arr['ДатаВремя'] ?? '';
                 $t = strtotime($date);
-                $m1_sum = $arr['m1'];
-                $m2_sum = $arr['m2'];
-                $vns_sum = $arr['Tпр'];
-                $w_sum = $arr['W6'];
+                $m1_sum = legacy_num($arr['m1'] ?? null);
+                $m2_sum = legacy_num($arr['m2'] ?? null);
+                $vns_sum = legacy_num($arr['Tпр'] ?? null);
+                $w_sum = legacy_num($arr['W6'] ?? null);
 
                 $reading_row_sum[] = date('d.m.Y', $t);
                 $reading_row_sum[] = num_format($m1_sum / 1000, 3, ',', ' ');
@@ -494,19 +469,19 @@ class NodeController extends Controller
         }
 		foreach ($readings as $reading) {
 			$reading_row = [];
-			$arr = json_decode($reading->data_reading, true);
+			$arr = json_decode($reading->data_reading, true) ?: [];
 			if (!$is_first) {
-				$date = $arr['ДатаВремя'];
-                $tnar = $arr['Tнар'];
-                $tnar_prev = $arr_prev['Tнар'];
-                $t1 = $arr['t1'];
-				$t2 = $arr['t2'];
-				$m1 = $arr['m1'];
-				$m1_prev = $arr_prev['m1'];
-				$m2 = $arr['m2'];
-				$m2_prev = $arr_prev['m2'];
-				$w = $arr['W6'];
-				$w_prev = $arr_prev['W6'];
+				$date = $arr['ДатаВремя'] ?? '';
+                $tnar = legacy_num($arr['Tнар'] ?? null);
+                $tnar_prev = legacy_num($arr_prev['Tнар'] ?? null);
+                $t1 = legacy_num($arr['t1'] ?? null);
+				$t2 = legacy_num($arr['t2'] ?? null);
+				$m1 = legacy_num($arr['m1'] ?? null);
+				$m1_prev = legacy_num($arr_prev['m1'] ?? null);
+				$m2 = legacy_num($arr['m2'] ?? null);
+				$m2_prev = legacy_num($arr_prev['m2'] ?? null);
+				$w = legacy_num($arr['W6'] ?? null);
+				$w_prev = legacy_num($arr_prev['W6'] ?? null);
 
                 $t = strtotime($date);
                 if ($is_hourly) {
@@ -533,9 +508,9 @@ class NodeController extends Controller
 				$m2 = num_format(($m2 - $m2_prev) / 1000, 3, ',', ' ');
 				$w = num_format(($w - $w_prev) / 4186.80174034068, 3, ',', ' ');
 
-                $fail = ($t1 > 90) || ($t2 > 90) || ($dt < 0) || ($vnr != 24) || (abs($dm) > ($m1 + $m2) * 0.04) ||
-                    ($t1 < 0) || ($t2 < 0);
-                $fail2 = ($t1 > $t2) && ($m1 == 0) && ($m2 == 0);
+                $fail = (legacy_num($t1) > 90) || (legacy_num($t2) > 90) || (legacy_num($dt) < 0) || (legacy_num($vnr) != 24) || (abs(legacy_num($dm)) > (legacy_num($m1) + legacy_num($m2)) * 0.04) ||
+                    (legacy_num($t1) < 0) || (legacy_num($t2) < 0);
+                $fail2 = ($t1 > $t2) && (legacy_num($m1) == 0) && (legacy_num($m2) == 0);
                 $fail = $fail || $fail2;
 
                 $reading_row[] = $date;
@@ -588,12 +563,12 @@ class NodeController extends Controller
         if (!$is_hourly) {
             if (count($readings)) {
                 $arr = json_decode($readings[count($readings) - 1]->data_reading, true);
-                $date = $arr['ДатаВремя'];
+                $date = $arr['ДатаВремя'] ?? '';
                 $t = strtotime($date);
-                $m1_sum = $arr['m1'];
-                $m2_sum = $arr['m2'];
-                $vns_sum = $arr['Tпр'];
-                $w_sum = $arr['W6'];
+                $m1_sum = legacy_num($arr['m1'] ?? null);
+                $m2_sum = legacy_num($arr['m2'] ?? null);
+                $vns_sum = legacy_num($arr['Tпр'] ?? null);
+                $w_sum = legacy_num($arr['W6'] ?? null);
 
                 $reading_row_sum = [];
                 $reading_row_sum[] = date('d.m.Y', $t);
@@ -628,13 +603,13 @@ class NodeController extends Controller
 
 		$col_headers[] = 'Дата';
 		$col_headers[] = 'ВНР, ч';
-		$col_headers[] = 'tx, &deg;C';
-		$col_headers[] = 't1, &deg;C';
-		$col_headers[] = 't2, &deg;C';
-		$col_headers[] = '&Delta;t, &deg;C';
+		$col_headers[] = 'tx, °C';
+		$col_headers[] = 't1, °C';
+		$col_headers[] = 't2, °C';
+		$col_headers[] = 'Δt, °C';
 		$col_headers[] = 'M1, т';
 		$col_headers[] = 'M2, т';
-		$col_headers[] = '&Delta;M, т';
+		$col_headers[] = 'ΔM, т';
 		$col_headers[] = 'Qтв, Гкал';
 		$col_headers[] = 'Qг, Гкал';
 
@@ -664,11 +639,11 @@ class NodeController extends Controller
         if (!$is_hourly) {
             if (count($readings)) {
                 $arr = json_decode($readings[0]->data_reading, true);
-                $date = $arr['ДатаВремя'];
+                $date = $arr['ДатаВремя'] ?? '';
                 $t = strtotime($date);
-                $qtv_sum = $arr['Qтв_ТВ1_итог'];
-                $qg_sum = $arr['Qг_ТВ1_итог'];
-                $vos_sum = $arr['ВОС_ТВ1_итог'];
+                $qtv_sum = legacy_num($arr['Qтв_ТВ1_итог'] ?? null);
+                $qg_sum = legacy_num($arr['Qг_ТВ1_итог'] ?? null);
+                $vos_sum = legacy_num($arr['ВОС_ТВ1_итог'] ?? null);
 
 
                 $reading_row_sum[] = date('d.m.Y', $t);
@@ -679,20 +654,20 @@ class NodeController extends Controller
             }
         }
 		foreach ($readings as $reading) {
-			$arr = json_decode($reading->data_reading, true);
+			$arr = json_decode($reading->data_reading, true) ?: [];
 			$reading_row = [];
 			if (!$is_first) {
-				$date = $arr['ДатаВремя'];
-				$vnr = $arr['ВНР_ТВ1'];
-				$th = $arr['tх_ТВ1'];
-				$t1 = $arr['t1'];
-				$t2 = $arr['t2'];
-				$dt = $arr['dt_ТВ1'];
-				$m1 = $arr['M1'];
-				$m2 = $arr['M2'];
-				$dm = $arr['dM_ТВ1'];
-				$qtv = $arr['Qтв_ТВ1'];
-				$qg = $arr['Qг_ТВ1'];
+				$date = $arr['ДатаВремя'] ?? '';
+				$vnr = legacy_num($arr['ВНР_ТВ1'] ?? null);
+				$th = legacy_num($arr['tх_ТВ1'] ?? null);
+				$t1 = legacy_num($arr['t1'] ?? null);
+				$t2 = legacy_num($arr['t2'] ?? null);
+				$dt = legacy_num($arr['dt_ТВ1'] ?? null);
+				$m1 = legacy_num($arr['M1'] ?? null);
+				$m2 = legacy_num($arr['M2'] ?? null);
+				$dm = legacy_num($arr['dM_ТВ1'] ?? null);
+				$qtv = legacy_num($arr['Qтв_ТВ1'] ?? null);
+				$qg = legacy_num($arr['Qг_ТВ1'] ?? null);
 
                 $vnr_total = $vnr_total + $vnr;
                 $th_total = $th_total + $th;
@@ -723,9 +698,9 @@ class NodeController extends Controller
 				$qtv = num_format($qtv / 4.187605, 3, ',', ' ');
 				$qg = num_format($qg / 4.187605, 3, ',', ' ');
 
-                $fail = ($t1 > 90) || ($t2 > 90) || ($dt < 0) || ($vnr != 24) || (abs($dm) > ($m1 + $m2) * 0.04) ||
-                    ($t1 < 0) || ($t2 < 0);
-                $fail2 = ($t1 > $t2) && ($m1 == 0) && ($m2 == 0);
+                $fail = (legacy_num($t1) > 90) || (legacy_num($t2) > 90) || (legacy_num($dt) < 0) || (legacy_num($vnr) != 24) || (abs(legacy_num($dm)) > (legacy_num($m1) + legacy_num($m2)) * 0.04) ||
+                    (legacy_num($t1) < 0) || (legacy_num($t2) < 0);
+                $fail2 = ($t1 > $t2) && (legacy_num($m1) == 0) && (legacy_num($m2) == 0);
                 $fail = $fail || $fail2;
 
                 $reading_row[] = $date;
@@ -784,11 +759,11 @@ class NodeController extends Controller
         if (!$is_hourly) {
             if (count($readings)) {
                 $arr = json_decode($readings[count($readings) - 1]->data_reading, true);
-                $date = $arr['ДатаВремя'];
+                $date = $arr['ДатаВремя'] ?? '';
                 $t = strtotime($date);
-                $qtv_sum = $arr['Qтв_ТВ1_итог'];
-                $qg_sum = $arr['Qг_ТВ1_итог'];
-                $vos_sum = $arr['ВОС_ТВ1_итог'];
+                $qtv_sum = legacy_num($arr['Qтв_ТВ1_итог'] ?? null);
+                $qg_sum = legacy_num($arr['Qг_ТВ1_итог'] ?? null);
+                $vos_sum = legacy_num($arr['ВОС_ТВ1_итог'] ?? null);
 
                 $reading_row_sum = [];
                 $reading_row_sum[] = date('d.m.Y', $t);
@@ -826,12 +801,12 @@ class NodeController extends Controller
 
         $col_headers[] = 'Дата';
         $col_headers[] = 'ВНР, ч';
-        $col_headers[] = 'T1, &deg;C';
-        $col_headers[] = 'T2, &deg;C';
-        $col_headers[] = '&Delta;T, &deg;C';
+        $col_headers[] = 'T1, °C';
+        $col_headers[] = 'T2, °C';
+        $col_headers[] = 'ΔT, °C';
         $col_headers[] = 'M1, т';
         $col_headers[] = 'M2, т';
-        $col_headers[] = '&Delta;M, т';
+        $col_headers[] = 'ΔM, т';
         $col_headers[] = 'Wот, Гкал';
         $col_headers[] = 'Wг, Гкал';
 
@@ -858,11 +833,11 @@ class NodeController extends Controller
         if (!$is_hourly) {
             if (count($readings)) {
                 $arr = json_decode($readings[0]->data_reading, true);
-                $date = $arr['ДатаВремя'];
+                $date = $arr['ДатаВремя'] ?? '';
                 $t = strtotime($date);
-                $wo_sum = $arr['Wтс1'];
-                $wg_sum = $arr['Wгв1'];
-                $mo_sum = $arr['M11'] - $arr['M12'];
+                $wo_sum = legacy_num($arr['Wтс1'] ?? null);
+                $wg_sum = legacy_num($arr['Wгв1'] ?? null);
+                $mo_sum = legacy_num($arr['M11'] ?? null) - legacy_num($arr['M12'] ?? null);
 
                 $reading_row_sum[] = date('d.m.Y', $t);
                 $reading_row_sum[] = num_format($wo_sum, 3, ',', ' ');
@@ -873,16 +848,16 @@ class NodeController extends Controller
         }
         foreach ($readings as $reading) {
             $reading_row = [];
-            $arr = json_decode($reading->data_reading, true);
+            $arr = json_decode($reading->data_reading, true) ?: [];
             if (!$is_first) {
-                $date = $arr['ДатаВремя'];
-                $tnar = $arr['Tнар1'];
-                $t1 = $arr['t11'];
-                $t2 = $arr['t12'];
-                $m1 = $arr['M11'];
-                $m2 = $arr['M12'];
-                $wo = $arr['Wтс1'];
-                $wg = $arr['Wгв1'];
+                $date = $arr['ДатаВремя'] ?? '';
+                $tnar = legacy_num($arr['Tнар1'] ?? null);
+                $t1 = legacy_num($arr['t11'] ?? null);
+                $t2 = legacy_num($arr['t12'] ?? null);
+                $m1 = legacy_num($arr['M11'] ?? null);
+                $m2 = legacy_num($arr['M12'] ?? null);
+                $wo = legacy_num($arr['Wтс1'] ?? null);
+                $wg = legacy_num($arr['Wгв1'] ?? null);
 
                 $t = strtotime($date);
                 if ($is_hourly) {
@@ -911,9 +886,9 @@ class NodeController extends Controller
                 $wo = num_format($wo, 3, ',', ' ');
                 $wg = num_format($wg, 3, ',', ' ');
 
-                //$fail = ($t1 > 90) || ($t2 > 90) || ($dt < 0) || ($vnr != 24) || (abs($dm) > ($m1 + $m2) * 0.04) ||
-                //    ($t1 < 0) || ($t2 < 0);
-                //$fail2 = ($t1 > $t2) && ($m1 == 0) && ($m2 == 0);
+                //$fail = (legacy_num($t1) > 90) || (legacy_num($t2) > 90) || (legacy_num($dt) < 0) || (legacy_num($vnr) != 24) || (abs(legacy_num($dm)) > (legacy_num($m1) + legacy_num($m2)) * 0.04) ||
+                //    (legacy_num($t1) < 0) || (legacy_num($t2) < 0);
+                //$fail2 = ($t1 > $t2) && (legacy_num($m1) == 0) && (legacy_num($m2) == 0);
                 //$fail = $fail || $fail2;
 
                 $reading_row[] = $date;
@@ -969,12 +944,12 @@ class NodeController extends Controller
         if (!$is_hourly) {
             if (count($readings)) {
                 $arr = json_decode($readings[count($readings) - 1]->data_reading, true);
-                $date = $arr['ДатаВремя'];
+                $date = $arr['ДатаВремя'] ?? '';
                 $t = strtotime($date);
-                $m1_sum = $arr['M11'];
-                $m2_sum = $arr['M12'];
-                $wo_sum = $arr['Wтс1'];
-                $wg_sum = $arr['Wгв1'];
+                $m1_sum = legacy_num($arr['M11'] ?? null);
+                $m2_sum = legacy_num($arr['M12'] ?? null);
+                $wo_sum = legacy_num($arr['Wтс1'] ?? null);
+                $wg_sum = legacy_num($arr['Wгв1'] ?? null);
 
                 $reading_row_sum = [];
                 $reading_row_sum[] = date('d.m.Y', $t);

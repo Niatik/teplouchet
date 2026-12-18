@@ -1,105 +1,64 @@
-<?php namespace App\Http\Controllers\Admin;
+<?php
 
-use App\Http\Requests;
+namespace App\Http\Controllers\Admin;
+
 use App\Http\Controllers\Controller;
-
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Input;
 use App\Http\Requests\EmployeeFormRequest;
-use App\Employee;
-use App\Node;
+use App\Models\Employee;
+use App\Models\Node;
+use Illuminate\Http\RedirectResponse;
 
-class EmployeeController extends Controller {
+class EmployeeController extends Controller
+{
+    public function index()
+    {
+        $employees = Employee::all();
 
-	/**
-	 * Display a listing of the resource.
-	 *
-	 * @return Response
-	 */
-	public function index()
-	{
-		$employees = Employee::all();
-		return view('admin.employee.index', compact('employees'));
-	}
+        return view('admin.employee.index', compact('employees'));
+    }
 
-	/**
-	 * Show the form for creating a new resource.
-	 *
-	 * @return Response
-	 */
-	public function create()
-	{
-		$employee = new Employee();
-		return view('admin.employee.create', compact('employee'));
-	}
+    public function create()
+    {
+        $employee = new Employee;
 
-	/**
-	 * Store a newly created resource in storage.
-	 *
-	 * @return Response
-	 */
-	public function store(EmployeeFormRequest $request)
-	{
-		$input = Input::all();
-		$employee = Employee::create($input);
+        return view('admin.employee.create', compact('employee'));
+    }
 
-		return redirect('/admin/employees/'.$employee->id)
-			->withSuccess("Запись о работнике $employee->name успешно создана.");
-	}
+    public function store(EmployeeFormRequest $request): RedirectResponse
+    {
+        $employee = Employee::create($request->validated());
 
-	/**
-	 * Display the specified resource.
-	 *
-	 * @param  int  $id
-	 * @return Response
-	 */
-	public function show(Employee $employee)
-	{
-		$nodes = Node::all();
-		return view('admin.employee.show', compact('employee', 'nodes'));
-	}
+        return redirect('/admin/employees/'.$employee->id)
+            ->withSuccess("Запись о работнике $employee->name успешно создана.");
+    }
 
-	/**
-	 * Show the form for editing the specified resource.
-	 *
-	 * @param  int  $id
-	 * @return Response
-	 */
-	public function edit(Employee $employee)
-	{
-		$nodes = Node::all();
-		return view('admin.employee.edit', compact('employee', 'nodes'));
+    public function show(Employee $employee)
+    {
+        $nodes = Node::all();
 
-	}
+        return view('admin.employee.show', compact('employee', 'nodes'));
+    }
 
-	/**
-	 * Update the specified resource in storage.
-	 *
-	 * @param  int  $id
-	 * @return Response
-	 */
-	public function update(EmployeeFormRequest $request, Employee $employee)
-	{
-		$input = array_except(Input::all(), '_method');
-		$employee->update($input);
+    public function edit(Employee $employee)
+    {
+        $nodes = Node::all();
 
-		return redirect("/admin/employees")
-			->withSuccess("Изменения данных работника $employee->name успешно сохранены.");
-	}
+        return view('admin.employee.edit', compact('employee', 'nodes'));
+    }
 
-	/**
-	 * Remove the specified resource from storage.
-	 *
-	 * @param  int  $id
-	 * @return Response
-	 */
-	public function destroy(Employee $employee)
-	{
-		$employee->delete();
+    public function update(EmployeeFormRequest $request, Employee $employee): RedirectResponse
+    {
+        $employee->update($request->validated());
 
-		return redirect('/admin/employees')
-			->withSuccess("Работник $employee->name была успешно удален.");
+        return redirect('/admin/employees')
+            ->withSuccess("Изменения данных работника $employee->name успешно сохранены.");
+    }
 
-	}
+    public function destroy(Employee $employee): RedirectResponse
+    {
+        $employee->delete();
 
+        return redirect('/admin/employees')
+            ->withSuccess("Работник $employee->name была успешно удален.");
+    }
 }

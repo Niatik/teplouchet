@@ -1,96 +1,32 @@
-<?php namespace App\Http\Controllers\Admin;
+<?php
 
-use App\Http\Requests;
+namespace App\Http\Controllers\Admin;
+
 use App\Http\Controllers\Controller;
-
+use App\Models\Employee;
+use App\Models\Node;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Input;
 
-use App\Employee;
-use App\Node;
+class NodeEmployeeController extends Controller
+{
+    public function store(Request $request, Employee $employee): RedirectResponse
+    {
+        $data = $request->validate(['mark_hash' => 'required|exists:nodes,mark_hash']);
 
-class NodeEmployeeController extends Controller {
+        $node = Node::findOrFail($data['mark_hash']);
+        $employee->nodes()->save($node);
 
-	/**
-	 * Display a listing of the resource.
-	 *
-	 * @return Response
-	 */
-	public function index()
-	{
-		//
-	}
+        return redirect()->back()
+            ->withSuccess("Узел $node->name успешно закреплен за работником $employee->name");
+    }
 
-	/**
-	 * Show the form for creating a new resource.
-	 *
-	 * @return Response
-	 */
-	public function create()
-	{
-		//
-	}
+    public function destroy(Employee $employee, Node $node): RedirectResponse
+    {
+        $node->employee()->dissociate();
+        $node->save();
 
-	/**
-	 * Store a newly created resource in storage.
-	 *
-	 * @return Response
-	 */
-	public function store(Employee $employee)
-	{
-		$input = array_except(Input::all(), '_method');
-		$node = Node::find($input['mark_hash']);
-		$employee->nodes()->save($node);
-		return redirect()->back()
-			->withSuccess("Узел $node->name успешно закреплен за работником $employee->name");
-	}
-
-	/**
-	 * Display the specified resource.
-	 *
-	 * @param  int  $id
-	 * @return Response
-	 */
-	public function show($id)
-	{
-		//
-	}
-
-	/**
-	 * Show the form for editing the specified resource.
-	 *
-	 * @param  int  $id
-	 * @return Response
-	 */
-	public function edit($id)
-	{
-		//
-	}
-
-	/**
-	 * Update the specified resource in storage.
-	 *
-	 * @param  int  $id
-	 * @return Response
-	 */
-	public function update($id)
-	{
-		//
-	}
-
-	/**
-	 * Remove the specified resource from storage.
-	 *
-	 * @param  int  $id
-	 * @return Response
-	 */
-	public function destroy(Employee $employee, Node $node)
-	{
-		$node->employee()->dissociate();
-		$node->save();
-
-		return redirect()->back()
-			->withSuccess("Узел $node->name успешно отсоединен от работника $employee->name");
-	}
-
+        return redirect()->back()
+            ->withSuccess("Узел $node->name успешно отсоединен от работника $employee->name");
+    }
 }

@@ -25,24 +25,15 @@
                 <th>IP Адрес</th>
                 <th>Порт</th>
                 <th>Узел</th>
-                <th data-sortable="false">Действия</th>
             </tr>
             </thead>
             <tbody>
             @foreach($modems as $modem)
                 <tr>
-                    <td>{{ $modem->imei}}</td>
+                    <td>{{ $modem->imei?->imei }}</td>
                     <td>{{ $modem->ip_address }}</td>
                     <td>{{ $modem->port }}</td>
-                    <td>{{ $modem->node['name'] }}</td>
-                    <td>
-                        <a href="/admin/modems/{{ $modem->id }}" class="btn btn-xs btn-info">
-                            <i class="fa fa-eye"></i>
-                        </a>
-                        <a href="/admin/modems/{{ $modem->id }}/edit" class="btn btn-xs btn-warning">
-                            <i class="fa fa-edit"></i>
-                        </a>
-                    </td>
+                    <td>{{ $modem->node?->name }}</td>
                 </tr>
             @endforeach
             </tbody>

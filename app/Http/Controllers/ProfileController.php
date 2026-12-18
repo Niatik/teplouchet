@@ -1,17 +1,15 @@
-<?php namespace App\Http\Controllers;
+<?php
 
-use App\Http\Requests;
-use App\Http\Controllers\Controller;
+namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 
+class ProfileController extends Controller
+{
+    public function getProfile(Request $request)
+    {
+        $user = $request->user();
 
-class ProfileController extends Controller {
-	public function getProfile()
-	{
-		$user = Auth::user();
-		return view('profile.show', compact('user'));
-	}
-
+        return view('profile.show', compact('user'));
+    }
 }

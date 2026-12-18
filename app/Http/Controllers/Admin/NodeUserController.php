@@ -1,95 +1,31 @@
-<?php namespace App\Http\Controllers\Admin;
+<?php
 
-use App\Http\Requests;
+namespace App\Http\Controllers\Admin;
+
 use App\Http\Controllers\Controller;
-
+use App\Models\Node;
+use App\Models\User;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Input;
-use App\User;
-use App\Node;
 
-class NodeUserController extends Controller {
+class NodeUserController extends Controller
+{
+    public function store(Request $request, User $user): RedirectResponse
+    {
+        $data = $request->validate(['mark_hash' => 'required|exists:nodes,mark_hash']);
 
-	/**
-	 * Display a listing of the resource.
-	 *
-	 * @return Response
-	 */
-	public function index()
-	{
-		//
-	}
+        $node = Node::findOrFail($data['mark_hash']);
+        $user->nodes()->syncWithoutDetaching([$node->mark_hash]);
 
-	/**
-	 * Show the form for creating a new resource.
-	 *
-	 * @return Response
-	 */
-	public function create()
-	{
-		//
-	}
+        return redirect()->back()
+            ->withSuccess("Узел $node->name успешно закреплен за пользователем $user->name");
+    }
 
-	/**
-	 * Store a newly created resource in storage.
-	 *
-	 * @return Response
-	 */
-	public function store(User $user)
-	{
-		$input = array_except(Input::all(), '_method');
-		$node = Node::find($input['mark_hash']);
-		$user->nodes()->save($node);
-		
-		return redirect()->back()
-			->withSuccess("Узел $node->name успешно закреплен за пользователем $user->name");
-	}
+    public function destroy(User $user, Node $node): RedirectResponse
+    {
+        $user->nodes()->detach($node->mark_hash);
 
-	/**
-	 * Display the specified resource.
-	 *
-	 * @param  int  $id
-	 * @return Response
-	 */
-	public function show($id)
-	{
-		//
-	}
-
-	/**
-	 * Show the form for editing the specified resource.
-	 *
-	 * @param  int  $id
-	 * @return Response
-	 */
-	public function edit($id)
-	{
-		//
-	}
-
-	/**
-	 * Update the specified resource in storage.
-	 *
-	 * @param  int  $id
-	 * @return Response
-	 */
-	public function update($id)
-	{
-		//
-	}
-
-	/**
-	 * Remove the specified resource from storage.
-	 *
-	 * @param  int  $id
-	 * @return Response
-	 */
-	public function destroy(User $user, Node $node)
-	{
-		$user->nodes()->detach($node->mark_hash);
-		return redirect()->back()
-			->withSuccess("Узел $node->name успешно отсоединен от пользователя $user->name");
-
-	}
-
+        return redirect()->back()
+            ->withSuccess("Узел $node->name успешно отсоединен от пользователя $user->name");
+    }
 }

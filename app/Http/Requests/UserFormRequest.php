@@ -1,33 +1,25 @@
-<?php namespace App\Http\Requests;
+<?php
 
-use App\Http\Requests\Request;
+namespace App\Http\Requests;
 
-class UserFormRequest extends Request {
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
-	/**
-	 * Determine if the user is authorized to make this request.
-	 *
-	 * @return bool
-	 */
-	public function authorize()
-	{
-		return true;
-	}
+class UserFormRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return true;
+    }
 
-	/**
-	 * Get the validation rules that apply to the request.
-	 *
-	 * @return array
-	 */
-	public function rules()
-	{
-
-		return [
-			'name' => 'required|max:255',
-			'email' => 'required|max:255|email|unique:users,id',
-			'password' => 'required|max:60|confirmed',
-			'contract_date' => 'required:date',
-		];
-	}
-
+    public function rules(): array
+    {
+        return [
+            'name' => 'required|max:255',
+            'email' => ['required', 'max:255', 'email', Rule::unique('users', 'email')->ignore($this->route('user'))],
+            'password' => 'required|max:60|confirmed',
+            'contract_date' => 'required|date_format:d.m.Y',
+            'is_admin' => 'nullable|in:0,1',
+        ];
+    }
 }

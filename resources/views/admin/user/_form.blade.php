@@ -39,7 +39,7 @@
     <label class="col-md-3 control-label">Срок контракта</label>
         <div class="col-md-9">
             @if ($user->profile)
-                <input type="text" name="contract_date" id="contract_date" class="form-control" value={{ date('d.m.Y', strtotime($user->profile->contract_date)) }}>
+                <input type="text" name="contract_date" id="contract_date" class="form-control" value={{ date('d.m.Y', strtotime($user->profile?->contract_date)) }}>
             @else
                 <input type="text" name="contract_date" id="contract_date" class="form-control" value={{ date("d.m.Y", time()) }}>
             @endif

@@ -44,12 +44,12 @@
                     <tr>
                 @endif
                     <td>{{ $node->name }}</td>
-                    <td>{{ $node->device['name'] }}</td>
+                    <td>{{ $node->device?->name }}</td>
                     <td>{{ $node->mark }}</td>
-                    @if ($node->modem['imei'])
-                        <td>{{ $node->modem['ip_address'].' IMEI: '.$node->modem['imei']['imei']  }}</td>
+                    @if ($node->modem?->imei)
+                        <td>{{ $node->modem?->ip_address.' IMEI: '.$node->modem?->imei?->imei  }}</td>
                     @else
-                        <td>{{ $node->modem['ip_address'] }}</td>
+                        <td>{{ $node->modem?->ip_address }}</td>
                     @endif
                     <td>{{ $node->message_reading }}</td>
                     <td>{{ date("d.m.Y", $node->date_reading) }}</td>

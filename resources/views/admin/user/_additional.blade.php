@@ -27,7 +27,7 @@
                         <td>{{ $node->name }}</td>
                         <td>{{ $node->address}}</td>
                         <td>{{ $node->mark }}</td>
-                        <td>{{ $node->device['name'] }}</td>
+                        <td>{{ $node->device?->name }}</td>
                         <td>
                             <a href="#modal-detach-node" class="btn btn-sm btn-danger btn-block" data-toggle="modal"
                                 data-question="Вы уверены что хотите отсоединить узел {{ $node->name }} от пользователя {{$user->name}}?" data-link="/admin/users/{{$user->id}}/nodes/{{$node->mark_hash}}">

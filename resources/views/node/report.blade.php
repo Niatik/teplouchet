@@ -119,7 +119,7 @@
             <td>Абонент:</td>
             <td>{{ $node->name }}</td>
             <td class="right-label">Тип Прибора:</td>
-            <td>{{ $node->device['name'] }}</td>
+            <td>{{ $node->device?->name }}</td>
         </tr>
         <tr>
             <td>Адрес:</td>

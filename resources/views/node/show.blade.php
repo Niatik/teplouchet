@@ -42,11 +42,11 @@
                                     </tr>
                                     <tr>
                                         <td><strong>Тип прибора:</strong></td>
-                                        <td>{{$node->device['name']}}</td>
+                                        <td>{{$node->device?->name}}</td>
                                     </tr>
                                     <tr>
                                         <td><strong>Обслуживающий:</strong></td>
-                                        <td>{{ $node->employee['name'] }}</td>
+                                        <td>{{ $node->employee?->name }}</td>
                                     </tr>
                                     <tr>
                                         <td><strong>Дата последующей поверки:</strong></td>
